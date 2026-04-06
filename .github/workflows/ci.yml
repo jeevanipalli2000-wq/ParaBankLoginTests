@@ -1,0 +1,110 @@
+name: ParaBank Login Tests — CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Nightly regression run at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: 'Browser to run tests on'
+        required: false
+        default: 'Chrome'
+        type: choice
+        options: [ Chrome, Firefox, Edge ]
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  PROJECT_PATH: 'src/ParaBankLoginTests/ParaBankLoginTests.csproj'
+  RESULTS_DIR: 'TestResults'
+  REPORTS_DIR: 'TestReports'
+  SCREENSHOTS_DIR: 'Screenshots'
+
+jobs:
+  test:
+    name: Run Login Tests (${{ github.event.inputs.browser || 'Chrome' }})
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── Checkout ──────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── .NET Setup ────────────────────────────────────────────────────────
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # ── Browser Setup ─────────────────────────────────────────────────────
+      - name: Install Chrome (latest stable)
+        if: ${{ github.event.inputs.browser == 'Chrome' || github.event.inputs.browser == '' }}
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Install Firefox
+        if: ${{ github.event.inputs.browser == 'Firefox' }}
+        uses: browser-actions/setup-firefox@v1
+
+      # ── Restore & Build ───────────────────────────────────────────────────
+      - name: Restore NuGet packages
+        run: dotnet restore ${{ env.PROJECT_PATH }}
+
+      - name: Build solution
+        run: dotnet build ${{ env.PROJECT_PATH }} --no-restore --configuration Release
+
+      # ── Run Tests ─────────────────────────────────────────────────────────
+      - name: Run Login Tests
+        env:
+          BROWSER: ${{ github.event.inputs.browser || 'Chrome' }}
+          HEADLESS: 'true'
+          VALID_USERNAME: ${{ secrets.VALID_USERNAME }}
+          VALID_PASSWORD: ${{ secrets.VALID_PASSWORD }}
+        run: |
+          dotnet test ${{ env.PROJECT_PATH }} \
+            --no-build \
+            --configuration Release \
+            --logger "nunit;LogFilePath=${{ env.RESULTS_DIR }}/TestResults.xml" \
+            --logger "console;verbosity=detailed" \
+            --results-directory ${{ env.RESULTS_DIR }} \
+            -- NUnit.NumberOfTestWorkers=1
+
+      # ── Upload Artifacts ──────────────────────────────────────────────────
+      - name: Upload NUnit XML Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nunit-results
+          path: ${{ env.RESULTS_DIR }}/*.xml
+          retention-days: 30
+
+      - name: Upload ExtentReport HTML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: extent-html-report
+          path: ${{ env.REPORTS_DIR }}/
+          retention-days: 30
+
+      - name: Upload Failure Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots
+          path: ${{ env.SCREENSHOTS_DIR }}/
+          retention-days: 14
+
+      # ── Publish NUnit Test Report ─────────────────────────────────────────
+      - name: Publish NUnit Test Report
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: NUnit Test Results
+          path: '${{ env.RESULTS_DIR }}/*.xml'
+          reporter: java-junit
+          fail-on-error: false

@@ -1,0 +1,32 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.userprefs
+
+## Test Output
+TestResults/
+TestReports/
+Screenshots/
+traces/
+videos/
+
+## NuGet
+.nuget/
+packages/
+*.nupkg
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Rider / VS Code
+.idea/
+.vscode/
+*.sln.DotSettings.user
+
+## Build
+artifacts/
+publish/
